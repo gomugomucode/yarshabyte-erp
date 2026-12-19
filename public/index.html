@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>YarshaByte ERP</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <aside>
+    <a class="brand" href="#overview">
+      <svg viewBox="0 0 40 40" width="36" aria-hidden="true">
+        <path fill="#64e8c7" d="M1 5h10l12 16-5 7zM27 5h11L26 21l-5-7zM18 30l9-12v11l-9 9z"/>
+      </svg>YarshaByte
+    </a>
+    <nav aria-label="Main"></nav>
+    <div class="identity"><b>YB</b><div>YarshaByte ERP<small id="mode">Local workspace</small></div></div>
+  </aside>
+  <main>
+    <header><div class="crumb">Workspace <span>/</span> <strong id="current"></strong></div>
+      <div class="row"><span id="today"></span><button id="refresh" aria-label="Refresh workspace" title="Refresh"></button></div>
+    </header>
+    <div id="page"><p>Opening workspace…</p></div>
+  </main>
+  <dialog aria-labelledby="title"></dialog>
+  <div id="notice" role="status"></div>
+</body>
+</html>
