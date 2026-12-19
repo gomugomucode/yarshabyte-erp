@@ -96,6 +96,26 @@ export function openStore(path = ':memory:', demo = false) {
       return log('Created draft', 'order', id)
     }
 
+    if (command === 'invoices') {
+      const order = lookup('orders', data.sale)
+      requireThat(order.status === 'Shipped', 'Ship the order before invoicing.', 409)
+      requireThat(!one('SELECT sale FROM invoices WHERE sale=?', order.id), 'Already invoiced.', 409)
+      run(`INSERT INTO invoices(sale,issued,amount)
+        SELECT sale,?,sum(price*qty) FROM lines WHERE sale=? GROUP BY sale`, now, order.id)
+      return log('Issued invoice', 'order', order.id)
+    }
+    if (command === 'payments') {
+      const sale = integer(data.sale, 'Order ID', 1, Number.MAX_SAFE_INTEGER)
+      const invoice = one('SELECT due FROM balances WHERE sale=?', sale)
+      requireThat(invoice, 'Invoice not found.', 404)
+      const amount = integer(data.amount, 'Payment in paisa', 1, Number.MAX_SAFE_INTEGER)
+      requireThat(amount <= invoice.due, 'Payment exceeds outstanding balance.', 409)
+      const reference = string(data.reference, 'a payment reference')
+      requireThat(!one('SELECT id FROM payments WHERE reference=?', reference), 'Reference already posted.', 409)
+      run('INSERT INTO payments(sale,reference,received,amount) VALUES(?,?,?,?)', sale, reference, now, amount)
+      return log('Recorded payment', 'order', sale)
+    }
+
     const match = /^orders\/([1-9]\d*)\/(confirm|ship|cancel)$/.exec(command)
     requireThat(match, 'Unknown command.', 404)
     const order = lookup('orders', Number(match[1]))
@@ -120,11 +140,12 @@ export function openStore(path = ':memory:', demo = false) {
 
   transaction(db, () => {
     const version = one('PRAGMA user_version').user_version
-    if (version > 1) throw new Error('Database requires a newer YarshaByte version.')
+    if (version > 2) throw new Error('Database requires a newer YarshaByte version.')
     if (!version) {
       db.exec(readFileSync(new URL('schema.sql', import.meta.url), 'utf8'))
-      if (demo) seed(execute)
     }
+    if (version < 2) db.exec(readFileSync(new URL('billing.sql', import.meta.url), 'utf8'))
+    if (!version && demo) seed(execute)
   })
 
   return {
@@ -140,6 +161,9 @@ export function openStore(path = ':memory:', demo = false) {
         order.total += line.qty * line.price
       }
       return {
+        invoices: all('SELECT * FROM balances ORDER BY issued DESC'),
+        payments: all('SELECT * FROM payments ORDER BY id DESC'),
+        journal: all('SELECT * FROM journal ORDER BY occurred DESC, source DESC, voucher DESC'),
         demo, orders, customers: all('SELECT * FROM customers ORDER BY name'),
         items: all('SELECT * FROM inventory ORDER BY name'),
         movements: all('SELECT * FROM movements ORDER BY id DESC'),
@@ -171,5 +195,9 @@ function seed(execute) {
     const {id} = execute('orders', {customer:(i*5)%6+1,lines}, date)
     if (i !== 16) execute(`orders/${id}/confirm`, {}, date)
     if (i < 13 || i === 15) execute(`orders/${id}/ship`, {}, date)
+    if (i < 12) {
+      execute('invoices', {sale:id}, date)
+      if (i < 9) execute('payments', {sale:id, reference:'DEMO-'+id, amount:100000}, date)
+    }
   })
 }

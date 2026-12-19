@@ -101,3 +101,17 @@ footer{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:
   td,th{padding:12px}.pair{gap:8px}dialog{padding:17px}figure{padding:0 6px 10px}
   .chart text{font-size:17px}.heading p{font-size:13px}.tile{width:26px;height:26px}
 }
+
+.Paid{background:#dcf7eb;color:#086450}
+.Partial,.Unpaid{background:#fff2d8;color:#885109}
+.filters .total{margin:0;padding:8px;border:0;font-size:14px}
+#printout{display:none}
+@media print{
+  body>aside,body>main,body>dialog[open],#notice,#printout button,#printout footer{display:none}
+  body #printout{display:block}
+  dialog::backdrop{background:transparent}
+  #printout .scroll{overflow:visible}
+  #printout td,#printout th{white-space:normal;overflow-wrap:anywhere;padding:8px}
+  #printout tr{break-inside:avoid}
+  #printout .between{margin:14px 0}
+}
