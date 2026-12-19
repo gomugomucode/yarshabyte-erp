@@ -1,106 +1,169 @@
-import {useState,useRef,useEffect} from 'react'
-import {Icon,Orders,Pill,Table,money,code,date,status} from './ui'
+import {useState} from 'react'
+import {ChevronRight,Search,ArrowUpRight,LogOut} from 'lucide-react'
+import {commands,sections,canCreate} from './navigation'
+import {useERP,Avatar,LinkDoc,Modal,Table,Summary,Empty,code,money,date,iconProps} from './ui'
 
-function Details({data,id,open,save}) {
-  const o=data.orders.find(o=>o.id===id)
-  const i=data.invoices.find(i=>i.sale===id)
-  const payments=data.payments.filter(p=>p.sale===id)
-  const draft=o.status==='Draft'
-  const change=action=>save('orders/'+id+'/'+action,{})
-  return <>
-    <div className="between"><strong>{o.buyer}</strong><Pill value={o.status}/></div>
-    <Table head={['Item','Qty','Rate','Amount']} rows={o.lines.map(l=>[data.items.find(i=>i.id===l.item).name,l.qty,money(l.price),money(l.qty*l.price)])}/>
-    <div className="between total">Total<strong>{money(o.total)}</strong></div>
-    {(draft||o.status==='Confirmed')&&<>
-      <p>{draft?'Confirmation reserves all items.':'Shipping deducts all units from stock and cannot be undone.'}</p>
-      <footer><button className="danger" onClick={()=>confirm('Cancel '+code(id)+' and release reserved stock?')&&change('cancel')}>Cancel order</button>
-      <button className="primary" onClick={()=>change(draft?'confirm':'ship')}>{draft?'Confirm order':'Ship order'}</button></footer>
-    </>}
-    {o.status==='Shipped'&&!i&&<footer><button className="primary" onClick={()=>confirm('Issue a final invoice for '+code(id)+'?')&&save('invoices',{sale:id})}>Issue invoice</button></footer>}
-    {i&&<>
-      <div className="between"><strong>{code(id,'INV')} · {date(i.issued)}</strong><Pill value={status(i)}/></div>
-      {!!payments.length&&<Table head={['Payment','Reference','Received','Amount']} rows={payments.map(p=>[p.id,p.reference,date(p.received),money(p.amount)])}/>}
-      <div className="between total">Balance due<strong>{money(i.due)}</strong></div>
-      <footer><button onClick={()=>window.print()}>Print invoice</button>
-        {!!i.due&&<button className="primary" onClick={()=>open('pay',id)}>Record payment</button>}</footer>
-    </>}
-  </>
-}
+import {Attention} from './dashboard'
+import {Editor} from './forms'
+import {Document,Party,Project} from './documents'
+import {MovementSource,PostingLink} from './records'
 
-function Editor({type,id,data,open,close,save}) {
-  const {items,customers}=data
-  const [lines,setLines]=useState(items.length?[{item:items[0].id,qty:1}]:[])
-  if(type==='order'&&!customers.length) return <button onClick={()=>open('customer')}>Add a customer first</button>
-  if(['order','receipt'].includes(type)&&!items.length) return <button onClick={()=>open('item')}>Add an item first</button>
-  const options=items.map(i=><option key={i.id} value={i.id}>{i.name} · {i.sku} · {i.available} available</option>)
-  const due=(data.invoices.find(i=>i.sale===id)?.due/100).toFixed(2)
-  const labels={customer:'Save customer',item:'Save item',receipt:'Receive stock',order:'Save draft',pay:'Post payment'}
-  const update=(index,patch)=>setLines(lines.map((l,i)=>i===index?{...l,...patch}:l))
-  const next=items.find(i=>!lines.some(l=>l.item===i.id))
-  function submit(event) {
-    event.preventDefault()
-    const d=Object.fromEntries(new FormData(event.currentTarget))
-    switch(type) {
-      case 'customer': return save('customers',d)
-      case 'item': return save('items',{...d,opening:+d.opening,minimum:+d.minimum,price:Math.round(+d.price*100)})
-      case 'receipt': return save('receipts',{item:+d.item,qty:+d.qty})
-      case 'order': return save('orders',{customer:+d.customer,lines:lines.map(l=>({...l,qty:+l.qty}))})
-      case 'pay': return save('payments',{sale:id,reference:d.reference,amount:Math.round(+d.amount*100)})
-    }
+function Find({quick=false}){
+  const {data,open,close,can}=useERP()
+  const [term,setTerm]=useState('')
+  const q=term.toLowerCase().trim()
+  const create=commands.filter(([key])=>canCreate(can,key))
+  if(quick)return <div className="quick">{create.map(([key,name,Icon])=>
+    <button key={key} onClick={()=>open(key)}><Icon {...iconProps}/>{name}<ChevronRight size={15}/></button>)}</div>
+  const results=[]
+  const add=(type,id,title,detail,search='')=>{
+    if([title,detail,search].join(' ').toLowerCase().includes(q))results.push({type,id,title,detail})
   }
-  return <form onSubmit={submit}>
-    {type==='customer'&&<>
-      <label>Customer name<input name="name" maxLength="100" required/></label>
-      <label>Email or phone (optional)<input name="contact" maxLength="100"/></label>
-    </>}
-    {type==='item'&&<>
-      <label>Item name<input name="name" maxLength="100" required/></label>
-      <label>SKU<input name="sku" maxLength="24" required/></label>
-      <label>Unit price (NPR)<input name="price" type="number" min=".01" max="1000000" step=".01" required/></label>
-      <div className="pair"><label>Opening stock<input name="opening" type="number" min="0" max="1000000" defaultValue="0" required/></label>
-      <label>Reorder level<input name="minimum" type="number" min="0" max="1000000" defaultValue="5" required/></label></div>
-    </>}
-    {type==='receipt'&&<>
-      <label>Item<select name="item" defaultValue={id}>{options}</select></label>
-      <label>Units received<input name="qty" type="number" min="1" max="1000000" defaultValue="1" required/></label>
-    </>}
-    {type==='pay'&&<>
-      <label>Unique receipt reference<input name="reference" maxLength="100" required/></label>
-      <label>Amount received (NPR)<input name="amount" type="number" min=".01" step=".01" max={due} defaultValue={due} required/></label>
-      <p>Posted payments are final. Check the reference and amount.</p>
-    </>}
-    {type==='order'&&<>
-      <label>Customer<select name="customer" required defaultValue=""><option value="">Select customer</option>
-        {customers.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</select></label>
-      <strong>Items and quantities</strong>
-      {lines.map((l,i)=><div className="line" key={i}>
-        <select aria-label="Item" value={l.item} onChange={e=>update(i,{item:+e.target.value})}>{options}</select>
-        <input type="number" aria-label="Quantity" min="1" max="10000" required value={l.qty} onChange={e=>update(i,{qty:e.target.value})}/>
-        <button type="button" aria-label="Remove row" disabled={lines.length===1} onClick={()=>setLines(lines.filter((_,j)=>j!==i))}><Icon name="x"/></button>
-      </div>)}
-      {next&&lines.length<50&&<button className="link" type="button" onClick={()=>setLines([...lines,{item:next.id,qty:1}])}><Icon name="plus"/>Add item</button>}
-      <div className="between total">Draft total<strong>{money(lines.reduce((s,l)=>s+l.qty*items.find(i=>i.id===l.item).price,0))}</strong></div>
-      <p>Stock is reserved when you confirm the order.</p>
-    </>}
-    <footer><button type="button" onClick={close}>Cancel</button><button className="primary">{labels[type]}</button></footer>
-  </form>
+  for(const [key,[name]] of Object.entries(sections))add('page',key,name,'Workspace')
+  for(const [key,name] of create)add('action',key,name,'Create')
+  if(q){
+    for(const r of data.customers)add('customer',r.id,r.name,'Customer',r.contact)
+    for(const r of data.suppliers)add('supplier',r.id,r.name,'Supplier',r.contact)
+    for(const r of data.items)add('item',r.id,r.name,r.sku)
+    for(const r of data.projects)add('project',r.id,r.name,r.buyer,r.tasks.map(t=>t.title).join(' '))
+    for(const r of data.quotes)add('quote',r.id,code(r.id,'quote'),r.buyer)
+    for(const r of data.orders)add('order',r.id,code(r.id),r.buyer)
+    for(const r of data.purchases)add('purchase',r.id,code(r.id,'purchase'),r.vendor)
+    for(const r of data.invoices)add('order',r.sale,code(r.sale,'invoice'),'Invoice')
+    for(const r of data.bills)add('purchase',r.purchase,code(r.purchase,'bill'),r.reference)
+    for(const r of data.payments)add(r.sale?'order':'purchase',r.sale||r.purchase,r.reference,'Payment')
+  }
+  function go(row){
+    if(!row)return
+    if(row.type==='page'){close();location.hash=row.id}
+    else if(row.type==='action')open(row.id)
+    else open(row.type,row.id)
+  }
+  return <>
+    <label className="search"><Search {...iconProps}/><input data-focus aria-label="Search all records" type="search" value={term} placeholder="Customers, items, orders, pages…" onChange={e=>setTerm(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')go(results[0])}}/></label>
+    <div className="results">
+      {!results.length&&<Empty title="No records found"/>}
+      {results.slice(0,40).map((r,i)=><button key={i} onClick={()=>go(r)}>{r.title}<small>{r.detail}</small><ArrowUpRight size={14}/></button>)}
+      {results.length>40&&<p>Showing the first 40 results. Refine your search.</p>}
+    </div>
+  </>
 }
 
-export default function Dialog(props) {
-  const {type,id,data,open,close,busy,error}=props
-  const ref=useRef(null)
-  useEffect(()=>{ref.current.showModal()},[])
-  const title={view:code(id),order:'New sales order',history:data.customers.find(c=>c.id===id)?.name,
-    item:'New item',receipt:'Receive stock',pay:'Payment · '+code(id,'INV'),customer:'New customer'}[type]
+function Account(){
+  const {data,authenticate,open}=useERP()
+  const user=data.user
   return <>
-    <dialog ref={ref} aria-labelledby="title" onCancel={e=>{e.preventDefault();if(!busy)close()}}>
-      <fieldset disabled={busy}>
-        <div className="between"><h2 id="title">{title}</h2><button className="close" aria-label="Close" onClick={close}><Icon name="x"/></button></div>
-        {type==='history'?<Orders orders={data.orders.filter(o=>o.customer===id)} open={open}/>:
-          type==='view'?<Details {...props}/>:<Editor {...props}/>}
-      </fieldset>
-      <div role="alert">{error}</div>
-    </dialog>
-    {type==='view'&&data.invoices.some(i=>i.sale===id)&&<article id="printout"><h1>YarshaByte · Sales invoice</h1><h2>{title}</h2><Details {...props}/></article>}
+    <div className="who"><Avatar name={user.name}/><div><strong>{user.name}</strong><small>{user.username} · {user.role}</small></div></div>
+    {data.demo?<><p className="hint">Preview how roles change available actions. All roles can read this sample workspace.</p>
+      <div className="role-grid">{['Owner','Operations','Accountant','Viewer'].map(role=><button className={role===user.role?'primary':''} key={role} onClick={()=>authenticate('demo',{role})}>{role}</button>)}</div></>:
+      <footer><button onClick={()=>open('password')}>Change password</button><button onClick={()=>authenticate('logout')}><LogOut {...iconProps}/>Sign out</button></footer>}
   </>
+}
+
+function StockDetail({type,id,ctx}){
+  const {data,index,open,can}=useERP()
+  if(type==='warehouse'){
+    const site=index.warehouses.get(id)
+    const lines=data.items.filter(i=>!i.service).map(i=>({item:i,...i.locations.find(l=>l.warehouse===id)}))
+    return <>
+      <h3>{site.name}</h3>
+      <Table head={['Item','On hand','Reserved','Available','Value']} rows={lines.map(l=>[
+        <LinkDoc type="item" id={l.item.id} context={{warehouse:id}}>{l.item.name}</LinkDoc>,l.onHand,l.reserved,l.available,money(l.value)
+      ])}/>
+      {can('operations')&&<footer><button onClick={()=>open('receive',null,{warehouse:id})}>Receive stock</button>
+        <button className="primary" onClick={()=>open('transfer',null,{warehouse:id})}>Transfer stock</button></footer>}
+    </>
+  }
+  const item=index.items.get(id)
+  const moves=data.movements.filter(m=>m.item===id)
+  return <>
+    <h3>{item.name}</h3><p>{item.sku} · {money(item.price)} {item.service?' · Service':' · Reorder at '+item.minimum}</p>
+    {!item.service&&<>
+      <Summary entries={[['On hand',item.onHand],['Available',item.available],['Value',money(item.value)]]}/>
+      <Table head={['Warehouse','On hand','Reserved','Available','Value']} rows={item.locations.map(l=>[
+        index.warehouses.get(l.warehouse).name,l.onHand,l.reserved,l.available,money(l.value)
+      ])}/>
+      <h3 className="doc-heading">Recent movements</h3>
+      <Table head={['Date','Type','Source','Units','Value']} rows={moves.slice(0,5).map(m=>[
+        date(m.occurred),m.kind,<MovementSource move={m}/>,m.delta,money(m.value)
+      ])}/>
+    </>}
+    {can('operations')&&<footer>
+      {!item.service&&<>
+        <button className="danger" onClick={()=>open('adjust',id,ctx)}>Write off</button>
+        <button onClick={()=>open('transfer',null,{...ctx,item:id})}>Transfer</button>
+        <button onClick={()=>open('receive',id,ctx)}>Receive</button>
+        <button onClick={()=>open('purchase',null,{...ctx,item:id})}>Purchase</button>
+      </>}
+      <button className="primary" onClick={()=>open('order',null,{...ctx,item:id})}>New order</button>
+    </footer>}
+  </>
+}
+
+function LedgerDetail({type,id}){
+  const {data,index,can,open}=useERP()
+  if(type==='receiptDetail'){
+    const receipt=index.receipts.get(id)
+    return <><h3>{receipt.reference}</h3><p>{date(receipt.occurred,true)}</p>
+      <Table head={['Item','Units received']} rows={receipt.lines.map(l=>[index.items.get(l.item).name,l.qty])}/>
+      <div className="total">Received value<strong>{money(receipt.total)}</strong></div></>
+  }
+  if(type==='posting'){
+    const j=index.journal.get(id)
+    const reversal=data.journal.find(r=>r.reverses===id)
+    return <>
+      <h3>{j.source} #{j.voucher}</h3><p>{date(j.occurred,true)}</p>
+      <Table head={['Account','Debit','Credit']} rows={[[j.debit,money(j.amount),'—'],[j.credit,'—',money(j.amount)]]}/>
+      {j.reason&&<p>Reversal reason · {j.reason}</p>}
+      {reversal&&<p>Reversed · {reversal.reason}</p>}
+      <div className="total">Source document <PostingLink entry={j}/></div>
+    </>
+  }
+  if(type==='cash'){
+    const c=index.cash.get(id)
+    return <>
+      <h3>{c.note}</h3><p>{c.category} · {c.reference} · {date(c.occurred,true)}</p>
+      {c.project&&<LinkDoc type="project" id={c.project}>{index.projects.get(c.project).name}</LinkDoc>}
+      <div className="total">Amount<strong>{money(c.amount)}</strong></div>
+      {c.voided?<p>Reversed {date(c.voided,true)}</p>:can('finance')&&<footer>
+        <button className="danger" onClick={()=>open('confirm',null,{label:'Reverse entry',path:'cash/'+id+'/void',danger:true,reason:true,copy:'Reverse this '+money(c.amount)+' entry with a compensating posting?'})}>Reverse entry</button>
+      </footer>}
+    </>
+  }
+  const moves=type==='movement'?[index.movements.get(id)]:data.movements.filter(m=>m.transfer===id)
+  return <><h3>{index.items.get(moves[0].item).name}</h3><p>{date(moves[0].occurred,true)} · {moves[0].kind}</p>
+    <Table head={['Warehouse','Units','Value']} rows={moves.map(m=>[index.warehouses.get(m.warehouse).name,m.delta,money(m.value)])}/>
+    {moves[0].note&&<p className="hint">{moves[0].note}</p>}</>
+}
+
+const titles={
+  search:'Search workspace',quick:'Create new',account:'My account',alerts:'Needs attention',
+  order:'New sales order',quote:'New quotation',purchase:'New purchase order',customer:'New customer',
+  supplier:'New supplier',warehouse:'New warehouse',item:'New item',receive:'Receive stock',adjust:'Write off stock',
+  transfer:'Transfer stock',receipt:'Receive items',charge:'Issue invoice',pay:'Record payment',
+  project:'New project',task:'New task',cash:'New cash entry',member:'Add team member',password:'Change password',company:'Company profile'
+}
+export default function Dialog({type,id,ctx,nested}) {
+  const {close,back,busy,error}=useERP()
+  const props={type,id,ctx}
+  let title=titles[type]
+  let content
+  const isDoc=['order','purchase','quote'].includes(type)
+  const detail=!!id&&!['adjust','receive','receipt','charge','pay','task','member'].includes(type)
+  const wide=isDoc||['inventory','warehouse','project','item','customer','supplier'].includes(type)&&detail
+  if(detail)title=type==='receiptDetail'?code(id,'receipt'):type==='posting'?'Journal entry':code(id,type)
+  if(type==='charge'&&ctx.buy)title='Record supplier bill'
+  if(type==='pay'&&ctx.buy) title='Pay supplier'
+  if(type==='member'&&id)title='Manage member'
+  if(type==='confirm')title=ctx.label
+  if(type==='search'||type==='quick')content=<Find quick={type==='quick'}/>
+  else if(type==='account')content=<Account/>
+  else if(type==='alerts')content=<Attention full/>
+  else if(isDoc&&detail)content=<Document {...props}/>
+  else if(type==='project'&&detail)content=<Project id={id}/>
+  else if(detail&&['customer','supplier'].includes(type))content=<Party {...props}/>
+  else if(detail&&['item','warehouse'].includes(type))content=<StockDetail {...props}/>
+  else if(detail)content=<LedgerDetail {...props}/>
+  else content=<Editor {...props}/>
+  return <Modal {...{title,close,busy,error,wide}} back={nested?back:null}>{content}</Modal>
 }
