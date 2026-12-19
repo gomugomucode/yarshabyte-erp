@@ -166,6 +166,7 @@ tfoot td {font-weight:630;background:#fafbfe}
 .sort {gap:6px;color:inherit;font-size:inherit;font-weight:inherit}
 .sort svg {color:#acb0c1}
 .sort.chosen,.sort.chosen svg {color:var(--primary)}
+td button.link {white-space:nowrap}
 .pill {display:inline-flex;gap:6px;align-items:center;color:var(--tone);background:var(--pale);font-size:11.5px;font-weight:560;border-radius:20px;padding:4px 9px}
 .pill:before {content:'';width:6px;height:6px;background:currentColor;border-radius:50%}
 .pill.green {color:#087a60}
@@ -360,7 +361,8 @@ dialog .error,.working {position:sticky;bottom:0;margin-bottom:0}
   .summary>div:last-child:nth-child(odd) {grid-column:1/-1}
   .filters {gap:8px;padding:12px}
   .filters .search {flex-basis:100%;max-width:none}
-  .filters select {flex:1;max-width:none}
+  .filters select {flex:1;max-width:none;min-width:125px}
+  .filters select[aria-label="Warehouse filter"] {min-width:100%}
   .tabs {gap:17px;margin:2px 0 16px}
   .report-tools {gap:10px}
   .report-tools label:first-child {flex-basis:100%}

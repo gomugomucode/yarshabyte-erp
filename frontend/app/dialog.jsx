@@ -40,7 +40,7 @@ function Find({quick=false}){
     else open(row.type,row.id)
   }
   return <>
-    <label className="search"><Search {...iconProps}/><input data-focus aria-label="Search all records" type="search" value={term} placeholder="Customers, items, orders, pages…" onChange={e=>setTerm(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')go(results[0])}}/></label>
+    <label className="search"><Search {...iconProps}/><input data-focus aria-label="Search all records" type="search" value={term} placeholder="Customers, items, orders, pages…" onChange={e=>setTerm(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();go(results[0])}}}/></label>
     <div className="results">
       {!results.length&&<Empty title="No records found"/>}
       {results.slice(0,40).map((r,i)=><button key={i} onClick={()=>go(r)}>{r.title}<small>{r.detail}</small><ArrowUpRight size={14}/></button>)}

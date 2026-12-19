@@ -60,6 +60,8 @@ def run():
     assert not any(data["differences"].values()),data["differences"]
     print("Concurrent reservations, payments, retries and reconciliation passed.")
     print(f"Snapshot took {monotonic()-start:.2f} seconds.")
+    assert data==snapshot(pipeline=False),"Pipeline differs from standard Django queries"
+    print("Both read paths agree.")
     connections.close_all()
 
 

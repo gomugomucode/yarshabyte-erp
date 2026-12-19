@@ -11,7 +11,7 @@ export function Price({label,name,max=1000000,min=.01,...props}){
   return <Field label={label+' (NPR)'} type="number" {...{name,min,max}} step="0.01" {...props}/>
 }
 export function Select({label,rows,empty,...props}){
-  return <label>{label}<select required {...props}>
+  return <label>{label}<select aria-label={label} required {...props}>
     {empty&&<option value="">{empty}</option>}
     {rows.map(row=><option value={row.id} key={row.id}>{row.name}</option>)}
   </select></label>

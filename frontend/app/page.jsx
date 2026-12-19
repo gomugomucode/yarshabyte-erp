@@ -193,7 +193,7 @@ export default function App(){
               <Icon size={18} strokeWidth={1.8}/><span>{name}</span></a></div>
           })}
         </nav>
-        <div className="account"><button className="person" title="My account" onClick={()=>open('account')}>
+        <div className="account"><button className="person" title="My account" aria-label="My account" onClick={()=>open('account')}>
           <Avatar name={current.name}/><div><strong>{current.name}</strong><small>{current.role}</small></div><ChevronRight size={15}/></button></div>
       </aside>
       <main>

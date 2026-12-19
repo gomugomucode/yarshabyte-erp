@@ -129,7 +129,7 @@ test('stock item, transfer, write-off and reconciliation',async({page})=>{
   await input(page,'Quantity').fill('3')
   await press(page,'Transfer stock')
   await button(page,sku).click()
-  await expect(dialog(page).getByText('NPR 804',{exact:true})).toBeVisible()
+  await expect(dialog(page).locator('.summary')).toContainText('NPR 804')
   await press(page,'Write off')
   await input(page,'Quantity').fill('1')
   await input(page,'Reason for write-off').fill('Damaged')

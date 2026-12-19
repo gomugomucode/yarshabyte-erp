@@ -72,7 +72,7 @@ export default function Reports(){
   const ok=Object.values(data.differences).every(n=>n===0)
   return <div className="report">
     <div className="report-tools">
-      <label>Report<select value={kind} onChange={e=>location.hash='reports/'+e.target.value}>{Object.entries(reports).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
+      <label>Report<select aria-label="Report" value={kind} onChange={e=>location.hash='reports/'+e.target.value}>{Object.entries(reports).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
       {!current&&<>
         {kind!=='balance'&&<label>From<input type="date" max={to} value={from} onChange={e=>setFrom(e.target.value)}/></label>}
         <label>Through<input type="date" max={data.today} value={to} onChange={e=>setTo(e.target.value)}/></label>

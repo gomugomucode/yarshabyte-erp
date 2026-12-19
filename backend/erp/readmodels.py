@@ -1,5 +1,7 @@
 """One consistent small-business read model built without per-document queries."""
 
+from contextlib import ExitStack
+
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import connection, transaction
@@ -33,11 +35,49 @@ from .models import (
 )
 
 
-def named(model):
-    return {row["id"]: row for row in model.objects.order_by("name", "id").values()}
+# Fixed read projections. Only simple scalar fields are batched. User credentials,
+# session records and idempotency keys are never included in this projection.
+SORT = {
+    Customer:("name","id"), Supplier:("name","id"), Item:("name","id"), Warehouse:("name","id"),
+    Order:("-pk",), Quote:("-pk",), QuoteLine:("pk",), Line:("pk",), SalesReturn:("pk",),
+    Purchase:("-pk",),PurchaseLine:("pk",),Receipt:("-pk",),Movement:("-pk",),
+    Invoice:("-issued","-pk"),Bill:("-issued","-pk"),Payment:("-pk",),CashEntry:("-pk",),
+    Posting:("-occurred","-pk"),Project:("-pk",),Task:("due","id"),Event:("-pk",),Company:("pk",),
+}
+AS_DICT = {Customer,Supplier,Item,Warehouse,Company,Event}
 
 
-def sales(customers):
+def read_tables(pipeline):
+    queries={model:model.objects.order_by(*order) for model,order in SORT.items()}
+    if not pipeline or connection.vendor!="postgresql":
+        return {model:list(query.values() if model in AS_DICT else query)
+                for model,query in queries.items()}
+
+    # Send independent ORM SELECTs together over a single psycopg connection.
+    # Results are consumed only after synchronization, in this same read transaction.
+    result={}
+    with ExitStack() as stack:
+        cursors={}
+        with connection.connection.pipeline():
+            for model,query in queries.items():
+                names=[field.attname for field in model._meta.concrete_fields]
+                sql,params=query.values_list(*names).query.sql_with_params()
+                cursor=stack.enter_context(connection.cursor())
+                cursor.execute(sql,params)
+                cursors[model]=(cursor,names)
+        for model,(cursor,names) in cursors.items():
+            if model in AS_DICT:
+                result[model]=[dict(zip(names,row,strict=True)) for row in cursor.fetchall()]
+            else:
+                result[model]=[model.from_db(connection.alias,names,row) for row in cursor.fetchall()]
+    return result
+
+
+def named(rows):
+    return {row["id"]:row for row in rows}
+
+
+def sales(rows,customers):
     quotes = {
         q.id: dict(
             id=q.id,
@@ -52,14 +92,14 @@ def sales(customers):
             total=0,
             order=None,
         )
-        for q in Quote.objects.order_by("-pk")
+        for q in rows[Quote]
     }
-    for line in QuoteLine.objects.order_by("pk"):
+    for line in rows[QuoteLine]:
         quote = quotes[line.quote_id]
         quote["lines"].append(dict(item=line.item_id, qty=line.qty, price=line.price))
         quote["total"] += line.qty * line.price
     orders = {}
-    for o in Order.objects.order_by("-pk"):
+    for o in rows[Order]:
         orders[o.id] = dict(
             id=o.id,
             customer=o.customer_id,
@@ -75,19 +115,19 @@ def sales(customers):
         )
         if o.quote_id:
             quotes[o.quote_id]["order"] = o.id
-    for line in Line.objects.order_by("pk"):
+    for line in rows[Line]:
         doc = orders[line.sale_id]
         doc["lines"].append(
             dict(sale=line.sale_id, item=line.item_id, qty=line.qty, price=line.price)
         )
         doc["total"] += line.qty * line.price
-    for r in SalesReturn.objects.all():
+    for r in rows[SalesReturn]:
         orders[r.pk]["returned"] = dict(occurred=r.occurred, reason=r.reason, refund=r.refund)
     return list(quotes.values()), list(orders.values())
 
 
-def logistics(warehouses, orders, suppliers):
-    items = named(Item)
+def logistics(rows,warehouses, orders, suppliers):
+    items = named(rows[Item])
     positions = {}
     fields = ("onHand", "reserved", "available", "value", "incoming")
     for item in items.values():
@@ -117,17 +157,17 @@ def logistics(warehouses, orders, suppliers):
             lines=[],
             receipts=[],
         )
-        for p in Purchase.objects.order_by("-pk")
+        for p in rows[Purchase]
     }
     po_lines = {}
-    for line in PurchaseLine.objects.order_by("pk"):
+    for line in rows[PurchaseLine]:
         doc = purchases[line.purchase_id]
         entry = dict(item=line.item_id, qty=line.qty, cost=line.cost, received=0)
         po_lines[line.purchase_id, line.item_id] = entry
         doc["lines"].append(entry)
         doc["total"] += line.qty * line.cost
     receipts = {}
-    for r in Receipt.objects.order_by("-pk"):
+    for r in rows[Receipt]:
         receipt = dict(
             id=r.pk,
             purchase=r.purchase_id,
@@ -139,7 +179,7 @@ def logistics(warehouses, orders, suppliers):
         receipts[r.pk] = receipt
         purchases[r.purchase_id]["receipts"].append(receipt)
     movements = []
-    for m in Movement.objects.order_by("-pk"):
+    for m in rows[Movement]:
         pos = positions[m.item_id, m.warehouse_id]
         pos["onHand"] += m.delta
         pos["value"] += m.value
@@ -180,7 +220,7 @@ def logistics(warehouses, orders, suppliers):
     return list(items.values()), movements, list(purchases.values())
 
 
-def finance(orders):
+def finance(rows,orders):
     returned = {o["id"] for o in orders if o["returned"]}
     invoices = {
         i.pk: dict(
@@ -191,7 +231,7 @@ def finance(orders):
             issued=i.issued,
             dueDate=i.due_date,
         )
-        for i in Invoice.objects.order_by("-issued")
+        for i in rows[Invoice]
     }
     bills = {
         b.pk: dict(
@@ -202,10 +242,10 @@ def finance(orders):
             dueDate=b.due_date,
             reference=b.reference,
         )
-        for b in Bill.objects.order_by("-issued")
+        for b in rows[Bill]
     }
     payments = []
-    for p in Payment.objects.order_by("-pk"):
+    for p in rows[Payment]:
         if not p.voided:
             if p.bill_id:
                 bills[p.bill_id]["due"] -= p.amount
@@ -233,7 +273,7 @@ def finance(orders):
             amount=c.amount,
             voided=c.voided,
         )
-        for c in CashEntry.objects.order_by("-pk")
+        for c in rows[CashEntry]
     ]
     journal = [
         dict(
@@ -247,7 +287,7 @@ def finance(orders):
             reverses=j.reverses_id,
             reason=j.reason,
         )
-        for j in Posting.objects.order_by("-occurred", "-pk")
+        for j in rows[Posting]
     ]
     return dict(
         invoices=list(invoices.values()),
@@ -260,7 +300,7 @@ def finance(orders):
     )
 
 
-def projects(customers):
+def projects(rows,customers):
     docs = {
         p.id: dict(
             id=p.id,
@@ -273,9 +313,9 @@ def projects(customers):
             completed=p.completed,
             tasks=[],
         )
-        for p in Project.objects.order_by("-pk")
+        for p in rows[Project]
     }
-    for task in Task.objects.order_by("due", "id"):
+    for task in rows[Task]:
         docs[task.project_id]["tasks"].append(
             dict(
                 id=task.id,
@@ -305,29 +345,30 @@ def reconcile(data):
 
 
 @transaction.atomic
-def snapshot():
+def snapshot(*,pipeline=True):
     if connection.vendor == "postgresql":
         with connection.cursor() as cursor:
             cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-    customers, suppliers, warehouses = named(Customer), named(Supplier), named(Warehouse)
-    quotes, orders = sales(customers)
-    items, movements, purchases = logistics(warehouses, orders, suppliers)
+    rows=read_tables(pipeline)
+    customers, suppliers, warehouses = named(rows[Customer]), named(rows[Supplier]), named(rows[Warehouse])
+    quotes, orders = sales(rows,customers)
+    items, movements, purchases = logistics(rows,warehouses, orders, suppliers)
     data = dict(
-        company=Company.objects.values().get(pk=1),
+        company=rows[Company][0],
         demo=settings.DEMO,
         today=timezone.localdate(),
         customers=list(customers.values()),
         suppliers=list(suppliers.values()),
         warehouses=list(warehouses.values()),
-        members=[person(u) for u in User.objects.prefetch_related("groups").order_by("username")],
-        projects=projects(customers),
+        members=[person(u) for u in User.objects.only("id","username","first_name","last_name","is_superuser","is_active").prefetch_related("groups").order_by("username")],
+        projects=projects(rows,customers),
         quotes=quotes,
         orders=orders,
         purchases=purchases,
         items=items,
         movements=movements,
-        events=list(Event.objects.order_by("-pk").values()),
-        **finance(orders),
+        events=rows[Event],
+        **finance(rows,orders),
     )
     data["differences"] = reconcile(data)
     return data
