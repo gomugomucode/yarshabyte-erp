@@ -50,6 +50,10 @@ SESSION_COOKIE_NAME = "yb_demo_session" if DEMO else "yb_session"
 CSRF_COOKIE_NAME = "yb_demo_csrf" if DEMO else "yb_csrf"
 CSRF_COOKIE_SAMESITE = "Strict"
 CSRF_TRUSTED_ORIGINS = ["http://127.0.0.1:4310", "http://localhost:4310"]
+if os.getenv("YB_BROWSER_TEST")=="1":
+    CSRF_TRUSTED_ORIGINS=["http://127.0.0.1:4312"]
+    CSRF_COOKIE_NAME="yb_test_csrf"
+    SESSION_COOKIE_NAME="yb_test_session"
 CSRF_FAILURE_VIEW = "erp.urls.csrf_error"
 USE_TZ = True
 TIME_ZONE = "Asia/Kathmandu"

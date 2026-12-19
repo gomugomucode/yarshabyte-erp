@@ -27,7 +27,7 @@ function Metric({label,Icon,tone,url,series,get,isCount,reverse}) {
   const change=prior?(value-prior)/Math.abs(prior)*100:null
   const positive=reverse?change<0:change>0
   const Arrow=change>=0?ArrowUpRight:ArrowDownRight
-  const values=series.current.map(get)
+  const values=series.current.map(row=>typeof get==='function'?get(row):row[get])
   return <a className={'panel stat '+tone} href={'#'+url} title={label+' · '+(isCount?num(value):money(value))}>
     <div className="stat-label"><span className="tile"><Icon size={17}/></span>{label}</div>
     <strong>{isCount?num(value):shortMoney(value)}</strong>
